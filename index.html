@@ -54,8 +54,6 @@
       <div><label for="checks">Check distances (yd, comma-separated)</label><input id="checks" type="text" value="10, 25"></div>
       <div><label for="temp">Temperature (°F, optional)</label><input id="temp" type="number" step="1" value="59"></div>
       <div><label for="alt">Altitude (ft, optional)</label><input id="alt" type="number" step="10" value="0"></div>
-      <div><label for="suppressed">Configuration</label><label style="font-weight:normal"><input id="suppressed" type="checkbox" style="width:auto"> Suppressed</label></div>
-      <div><label for="canWeight">Suppressor weight (oz)</label><input id="canWeight" type="number" step="0.1" value="14.0" disabled></div>
     </div>
     <p id="err"></p>
     <button id="printBtn" type="button">Print target (Letter, 100% scale)</button>
@@ -330,7 +328,6 @@ const CARTRIDGES = [
     caliber: $('caliber'), load: $('load'), weight: $('weight'), mv: $('mv'),
     bc: $('bc'), model: $('model'), sight: $('sight'), zero: $('zero'),
     checks: $('checks'), temp: $('temp'), alt: $('alt'),
-    suppressed: $('suppressed'), canWeight: $('canWeight'),
     results: $('results'), sheet: $('sheet'), err: $('err')
   };
   let currentLoad = null; // selected DB load object, or null for custom
@@ -404,11 +401,8 @@ const CARTRIDGES = [
       zeroYd: num(els.zero, 'Zero distance'),
       checkYd: parseChecks(),
       tempF: num(els.temp, 'Temperature'),
-      altFt: num(els.alt, 'Altitude'),
-      suppressed: els.suppressed.checked,
-      canOz: els.suppressed.checked ? num(els.canWeight, 'Suppressor weight') : null
+      altFt: num(els.alt, 'Altitude')
     };
-    if (inp.suppressed && (inp.canOz < 1 || inp.canOz > 40)) throw new Error('Suppressor weight out of range (1–40 oz)');
     if (inp.mv < 300 || inp.mv > 5000) throw new Error('Muzzle velocity out of range (300–5000 fps)');
     if (inp.bc < 0.05 || inp.bc > 1.5) throw new Error('BC out of range (0.05–1.5)');
     if (inp.sightIn < 0.5 || inp.sightIn > 6) throw new Error('Sight height out of range (0.5–6 in)');
@@ -484,11 +478,10 @@ const CARTRIDGES = [
     sum.push(`LOAD: ${lab.caliber} — ${lab.name}`);
     sum.push(`BULLET: ${inp.weight} gr · MUZZLE VELOCITY: ${inp.mv} fps (nominal) · BC: ${inp.bc} (${inp.model})`);
     sum.push(`SIGHT HEIGHT: ${inp.sightIn} in · ZERO: ${inp.zeroYd} yd · CHECK DISTANCES: ${inp.checkYd.join(', ')} yd`);
-    sum.push(inp.suppressed ? `SUPPRESSOR: mounted · WEIGHT: ${inp.canOz} oz` : 'SUPPRESSOR: not mounted');
     if (inp.tempF !== 59 || inp.altFt !== 0) sum.push(`ATMOSPHERE: ${inp.tempF} °F · ALTITUDE: ${inp.altFt} ft (non-standard)`);
     sum.push(`BORE ANGLE: ${r.moa.toFixed(2)} MOA (${r.mil.toFixed(2)} mil) · LASER CROSSES SIGHT LINE AT: ${crossTxt}`);
     sum.forEach((line, i) => {
-      s += `<text x="42" y="${92 + i * 16}" font-family="monospace" font-size="12.5">${esc(line)}</text>`;
+      s += `<text x="42" y="${94 + i * 18}" font-family="monospace" font-size="12.5">${esc(line)}</text>`;
     });
 
     /* Grid */
@@ -546,9 +539,7 @@ const CARTRIDGES = [
       `PRINT AT 100% SCALE: turn off "fit to page" / scaling, then verify the 1-inch calibration square and the rulers below with a real ruler. If the square does not measure exactly 1 inch, reprint with scaling off.`,
       `HOW TO USE: at each check distance (from the muzzle), put the crosshair on the cross and adjust the optic until the laser dot sits exactly on that distance's marked dot. Offsets — ${offList}.`,
       `ROTATION TEST: rotate the laser in the chamber. If the dot sweeps a circle, the beam is not coaxial with the bore — the center of that circle is the true bore axis. Matching the offsets above verifies laser-vs-sight geometry and the sight height, NOT coaxiality; the rotation test is the coaxiality check.`,
-      inp.suppressed
-        ? `SUPPRESSOR: this sheet is for the rifle WITH the suppressor mounted (${inp.canOz} oz) — do the laser zero in this configuration. Comparing the dot with the can off vs on also doubles as a concentricity check.`
-        : `SUPPRESSOR: if you shoot suppressed, do this laser zero with the suppressor mounted — a can typically shifts point of impact 1/2–2 MOA. Comparing the dot with the can off vs on also doubles as a concentricity check.`,
+      `SUPPRESSOR: if you shoot suppressed, do this laser zero with the suppressor mounted — a can typically shifts point of impact 1/2–2 MOA. Comparing the dot with the can off vs on also doubles as a concentricity check.`,
       `CONFIRM LIVE: finish by confirming with live fire at the ${inp.zeroYd} yd zero distance. The laser zero gets you on paper; it does not replace live-fire confirmation.`
     ];
     s += `<text x="42" y="722" font-family="sans-serif" font-size="14" font-weight="bold">INSTRUCTIONS</text>`;
@@ -589,12 +580,8 @@ const CARTRIDGES = [
   els.caliber.addEventListener('change', fillLoads);
   els.load.addEventListener('change', applyLoad);
   els.model.addEventListener('change', onModelChange);
-  ['weight', 'mv', 'bc', 'sight', 'zero', 'checks', 'temp', 'alt', 'canWeight'].forEach(id => {
+  ['weight', 'mv', 'bc', 'sight', 'zero', 'checks', 'temp', 'alt'].forEach(id => {
     els[id].addEventListener('input', () => compute());
-  });
-  els.suppressed.addEventListener('change', () => {
-    els.canWeight.disabled = !els.suppressed.checked;
-    compute();
   });
   $('printBtn').addEventListener('click', () => window.print());
   compute();
