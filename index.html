@@ -458,6 +458,38 @@ const CARTRIDGES = [
     if (cur.trim()) lines.push(cur.trim());
     return lines;
   }
+  /* QR code for https://tomzilla.github.io/laser-zero/ (Version 3, ECC M, 29x29) */
+  const QR_ROWS = [
+    '11111110110100111010001111111',
+    '10000010010100000111001000001',
+    '10111010000010101100101011101',
+    '10111010101111010000101011101',
+    '10111010110100111110001011101',
+    '10000010100100001101101000001',
+    '11111110101010101010101111111',
+    '00000000111000110100000000000',
+    '10001011110111100100111111001',
+    '00001101010010111110001111111',
+    '01110011101011111100010110001',
+    '11011101111101001110101111011',
+    '11100010000011011101010100010',
+    '00110000000011111110001111111',
+    '11100010001110010010100001101',
+    '00001100010010110110011010011',
+    '01110011011011110110110000010',
+    '11011001000110010110001111011',
+    '00001111110001111010100010101',
+    '00111101100111001111111010011',
+    '11100110110011001101111111001',
+    '00000000100011111111100010001',
+    '11111110100000010111101011101',
+    '10000010000110110101100010010',
+    '10111010101011100101111111010',
+    '10111010011000011011010000001',
+    '10111010001001010101110001111',
+    '10000010010110001110111101011',
+    '11111110110000001101110110010'
+  ];
   function renderTarget(inp, r) {
     const FL = 50, FR = 700, FT = 178, FB = 700; // target field
     const CX = 375;
@@ -526,10 +558,14 @@ const CARTRIDGES = [
       }
     }
 
-    /* Right rail: calibration square + print note */
+    /* Right rail: calibration square (with QR to this tool inside) + print note */
+    const qm = 90 / 29;
+    for (let qr = 0; qr < 29; qr++) for (let qc = 0; qc < 29; qc++)
+      if (QR_ROWS[qr][qc] === '1') s += `<rect x="${(723 + qc * qm).toFixed(2)}" y="${(190 + qr * qm).toFixed(2)}" width="${(qm + 0.03).toFixed(2)}" height="${(qm + 0.03).toFixed(2)}" fill="#000"/>`;
     s += `<rect x="718" y="185" width="100" height="100" fill="none" stroke="#000" stroke-width="1.5"/>`;
     s += `<text x="768" y="306" text-anchor="middle" font-family="sans-serif" font-size="10.5" font-weight="bold">1 in × 1 in</text>`;
     s += `<text x="768" y="321" text-anchor="middle" font-family="sans-serif" font-size="9.5">measure before use</text>`;
+    s += `<text x="768" y="336" text-anchor="middle" font-family="sans-serif" font-size="9.5">scan for this tool</text>`;
     s += `<text x="768" y="356" text-anchor="middle" font-family="sans-serif" font-size="10.5">PRINT AT</text>`;
     s += `<text x="768" y="378" text-anchor="middle" font-family="sans-serif" font-size="17" font-weight="bold">100%</text>`;
     s += `<text x="768" y="394" text-anchor="middle" font-family="sans-serif" font-size="9.5">scaling off</text>`;
