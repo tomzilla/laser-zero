@@ -601,13 +601,13 @@ const CARTRIDGES = [
     /* Instructions (all seven required points, values filled in) */
     const offList = r.rows.map(row => `${row.yd} yd: ${sgn(row.laserIn, 2)} in`).join(' · ');
     const paras = [
-      `CROSSOVER: laser crosses the sight line at ${crossTxt} — dot below the crosshair inside it, above it beyond.`,
-      `MEASURE FROM THE MUZZLE: all distances — zero, checks and crossover — are measured from the muzzle.`,
-      `PRINT AT 100% SCALE: turn off "fit to page" / scaling, then verify the 1-inch calibration square and the rulers below with a real ruler. If the square does not measure exactly 1 inch, reprint with scaling off.`,
-      `HOW TO USE: at each check distance, aim the rifle so the laser dot sits exactly on that distance's marked dot — center the blob in its ring (rings are sized to the dot at that distance, ~1 mrad) — and hold the rifle steady. Then adjust the optic until the crosshair sits on the center cross. The dot marks the bore and does not move when you dial the optic; you are moving the reticle to the bore. At the crossover distance the marked dot is the cross itself. Offsets — ${offList}.`,
-      `ROTATION TEST: rotate the laser in the chamber. If the dot sweeps a circle, the beam is not coaxial with the bore — the center of that circle is the true bore axis. Matching the offsets above verifies laser-vs-sight geometry and the sight height, NOT coaxiality; the rotation test is the coaxiality check.`,
-      `SUPPRESSOR: if you shoot suppressed, do this laser zero with the suppressor mounted — a can typically shifts point of impact 1/2–2 MOA. Comparing the dot with the can off vs on also doubles as a concentricity check.`,
-      `CONFIRM LIVE: finish by confirming with live fire at the ${inp.zeroYd} yd zero distance. The laser zero gets you on paper; it does not replace live-fire confirmation.`
+      `CROSSOVER: at ${crossTxt} the laser line crosses the sight line. Closer than that the dot sits below the crosshair. Farther out it sits above.`,
+      `MEASURE FROM THE MUZZLE: measure every distance on this sheet from the muzzle.`,
+      `PRINT AT 100% SCALE: turn off "fit to page" and any scaling. Check the 1-inch square and the rulers below with a real ruler. If the square is not exactly 1 inch, print it again.`,
+      `HOW TO USE: set the target at a check distance. Aim so the laser dot sits on the marked dot for that distance, centered in its ring. Hold the rifle still and dial the optic until the crosshair sits on the center cross. The dot shows where the bore points, and dialing the optic moves the reticle, not the dot. Rings are sized to the dot at each distance (about 1 mrad). At the crossover distance, the dot belongs on the cross itself. Offsets: ${offList}.`,
+      `ROTATION TEST: turn the laser in the chamber. If the dot draws a circle, the beam is crooked, and the center of the circle is where the bore really points. Hitting the offsets above will not catch this. This test will.`,
+      `SUPPRESSOR: if you shoot with a can on, do the laser zero with the can on. A can shifts impact about 1/2 to 2 MOA. Checking the dot with the can off and on also shows if the can sits straight.`,
+      `CONFIRM WITH LIVE FIRE: shoot at the ${inp.zeroYd} yd zero to confirm. This sheet gets you on paper, nothing more.`
     ];
     s += `<text x="42" y="722" font-family="sans-serif" font-size="14" font-weight="bold">INSTRUCTIONS</text>`;
     let ly = 742;
