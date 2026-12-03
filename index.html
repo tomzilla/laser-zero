@@ -603,7 +603,7 @@ const CARTRIDGES = [
     const paras = [
       `CROSSOVER: the laser (bore) line crosses your sight line at ${crossTxt}. Inside that distance the dot sits below the crosshair; beyond it, above.`,
       `MEASURE FROM THE MUZZLE: all distances — zero, check distances and crossover — are measured from the muzzle, not from the scope or the shooter.`,
-      `PRINT AT 100% SCALE: turn off "fit to page" / scaling, then verify the 1-inch calibration square and the rulers below with a real ruler. If the square does not measure exactly 1 inch, reprint with scaling off.`,
+      `PRINT AT 100% SCALE: turn off "fit to page" / scaling, then verify the 1-inch calibration square and the rulers at right with a real ruler. If the square does not measure exactly 1 inch, reprint with scaling off.`,
       `HOW TO USE: at each check distance (from the muzzle), aim the rifle so the laser dot sits exactly on that distance's marked dot — center the blob in its ring (rings are sized to the expected dot at that distance, about 1 mrad, so farther checks get bigger rings) — and hold the rifle steady. Then adjust the optic until the crosshair sits on the center cross. The laser dot marks the bore and does not move when you dial the optic; you are moving the reticle to the bore. At the crossover distance the marked dot is the cross itself (the ring around the cross is sized for that distance). Offsets — ${offList}.`,
       `ROTATION TEST: rotate the laser in the chamber. If the dot sweeps a circle, the beam is not coaxial with the bore — the center of that circle is the true bore axis. Matching the offsets above verifies laser-vs-sight geometry and the sight height, NOT coaxiality; the rotation test is the coaxiality check.`,
       `SUPPRESSOR: if you shoot suppressed, do this laser zero with the suppressor mounted — a can typically shifts point of impact 1/2–2 MOA. Comparing the dot with the can off vs on also doubles as a concentricity check.`,
@@ -619,25 +619,24 @@ const CARTRIDGES = [
       ly += 3;
     }
 
-    /* Rulers along the bottom: inches (top) and centimeters (below), 7-in span */
-    const RX = 60, RW = 700;
-    s += `<line x1="${RX}" y1="1022" x2="${RX + RW}" y2="1022" stroke="#000" stroke-width="1.2"/>`;
-    for (let i = 0; i <= 56; i++) {
-      const x = RX + i * 12.5;
-      const len = i % 8 === 0 ? 15 : i % 4 === 0 ? 11 : i % 2 === 0 ? 8 : 5;
-      s += `<line x1="${x}" y1="1022" x2="${x}" y2="${1022 - len}" stroke="#000" stroke-width="1"/>`;
-      if (i % 8 === 0) s += `<text x="${x}" y="1036" text-anchor="middle" font-family="sans-serif" font-size="10">${i / 8}</text>`;
+    /* Rulers: vertical scales in the right rail, clear of the instructions */
+    const RY = 440;
+    s += `<text x="748" y="428" text-anchor="middle" font-family="sans-serif" font-size="9.5" font-weight="bold">10 cm</text>`;
+    s += `<line x1="748" y1="${RY}" x2="748" y2="${(RY + 393.7).toFixed(1)}" stroke="#000" stroke-width="1.2"/>`;
+    for (let i = 0; i <= 100; i++) {
+      const y = RY + i * 3.937;
+      const len = i % 10 === 0 ? 12 : i % 5 === 0 ? 8 : 4;
+      s += `<line x1="${748 - len}" y1="${y.toFixed(1)}" x2="748" y2="${y.toFixed(1)}" stroke="#000" stroke-width="0.8"/>`;
+      if (i % 10 === 0) s += `<text x="730" y="${(y + 2.5).toFixed(1)}" text-anchor="end" font-family="sans-serif" font-size="8">${i / 10}</text>`;
     }
-    s += `<text x="${RX + RW + 14}" y="1026" font-family="sans-serif" font-size="10">in</text>`;
-    s += `<line x1="${RX}" y1="1062" x2="${RX + RW}" y2="1062" stroke="#000" stroke-width="1.2"/>`;
-    const mmStep = RW / 177.8;
-    for (let i = 0; i <= 177; i++) {
-      const x = RX + i * mmStep;
-      const len = i % 10 === 0 ? 13 : i % 5 === 0 ? 8 : 4.5;
-      s += `<line x1="${x.toFixed(1)}" y1="1062" x2="${x.toFixed(1)}" y2="${1062 - len}" stroke="#000" stroke-width="0.8"/>`;
-      if (i % 10 === 0) s += `<text x="${x.toFixed(1)}" y="1076" text-anchor="middle" font-family="sans-serif" font-size="10">${i / 10}</text>`;
+    s += `<text x="794" y="428" text-anchor="middle" font-family="sans-serif" font-size="9.5" font-weight="bold">4 in</text>`;
+    s += `<line x1="794" y1="${RY}" x2="794" y2="${RY + 400}" stroke="#000" stroke-width="1.2"/>`;
+    for (let i = 0; i <= 16; i++) {
+      const y = RY + i * 25;
+      const len = i % 4 === 0 ? 12 : i % 2 === 0 ? 9 : 6;
+      s += `<line x1="794" y1="${y}" x2="${794 + len}" y2="${y}" stroke="#000" stroke-width="0.8"/>`;
+      if (i % 4 === 0) s += `<text x="809" y="${y + 2.5}" font-family="sans-serif" font-size="8">${i / 4}</text>`;
     }
-    s += `<text x="${RX + RW + 14}" y="1066" font-family="sans-serif" font-size="10">cm</text>`;
 
     return `<svg viewBox="0 0 850 1100" width="8.5in" height="11in" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Printable laser zero target">${s}</svg>`;
   }
