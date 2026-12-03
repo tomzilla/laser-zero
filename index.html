@@ -601,7 +601,6 @@ const CARTRIDGES = [
     /* Instructions (all seven required points, values filled in) */
     const offList = r.rows.map(row => `${row.yd} yd: ${sgn(row.laserIn, 2)} in`).join(' · ');
     const paras = [
-      `CROSSOVER: at ${crossTxt} the laser line crosses the sight line.`,
       `MEASURE FROM THE MUZZLE: measure every distance on this sheet from the muzzle.`,
       `PRINT AT 100% SCALE: turn off "fit to page" and any scaling. Check the 1-inch square and the rulers below with a real ruler. If the square is not exactly 1 inch, print it again.`,
       `HOW TO USE: set the target at a check distance. Aim so the laser dot sits on the marked dot for that distance, centered in its ring. Hold the rifle still and dial the optic until the crosshair sits on the center cross. The dot shows where the bore points, and dialing the optic moves the reticle, not the dot. Rings are sized to the dot at each distance (about 1 mrad). At the crossover distance, the dot belongs on the cross itself. Offsets: ${offList}.`,
