@@ -525,6 +525,10 @@ const CARTRIDGES = [
     s += `<line x1="${CX}" y1="${FT}" x2="${CX}" y2="${FB}" stroke="#000" stroke-width="2.5"/>`;
     s += `<circle cx="${CX}" cy="${CY}" r="28" fill="none" stroke="#000" stroke-width="1.5"/>`;
     s += `<circle cx="${CX}" cy="${CY}" r="3" fill="#000"/>`;
+    if (isFinite(r.crossingYd)) {
+      const crossR = Math.max(29, Math.round(r.crossingYd * 1.8)); // dot size at the crossover distance, same ~1 mrad scale
+      s += `<circle cx="${CX}" cy="${CY}" r="${crossR}" fill="none" stroke="#000" stroke-width="1"/>`;
+    }
     s += `<text x="${FL + 8}" y="${FT + 20}" font-family="sans-serif" font-size="11" font-style="italic" fill="#444">laser = sight line at ${crossTxt}</text>`;
 
     /* Dot markers, labels staggered if crowded */
@@ -544,8 +548,7 @@ const CARTRIDGES = [
       } else {
         s += `<circle cx="${CX}" cy="${y}" r="19" fill="none" stroke="#c00" stroke-width="2"/>`;
         s += `<circle cx="${CX}" cy="${y}" r="9" fill="#c00"/>`;
-        s += `<circle cx="${CX}" cy="${y}" r="25" fill="none" stroke="#c00" stroke-width="1"/>`;
-        const outerR = Math.max(50, Math.round(row.yd * 1.8)); // outer ring ≈ laser dot at ~1 mrad divergence: diameter 0.036 in per yd, floored at 1 in
+        const outerR = Math.max(28, Math.round(row.yd * 1.8)); // ring ≈ laser dot at ~1 mrad divergence: diameter 0.036 in per yd of check distance
         s += `<circle cx="${CX}" cy="${y}" r="${outerR}" fill="none" stroke="#c00" stroke-width="1"/>`;
       }
       const offTxt = `${sgn(row.laserIn, 2)} in (${sgn(row.laserCm, 1)} cm)${offSheet ? ' — off sheet' : ''}`;
@@ -576,7 +579,7 @@ const CARTRIDGES = [
       `CROSSOVER: the laser (bore) line crosses your sight line at ${crossTxt}. Inside that distance the dot sits below the crosshair; beyond it, above.`,
       `MEASURE FROM THE MUZZLE: all distances — zero, check distances and crossover — are measured from the muzzle, not from the scope or the shooter.`,
       `PRINT AT 100% SCALE: turn off "fit to page" / scaling, then verify the 1-inch calibration square and the rulers below with a real ruler. If the square does not measure exactly 1 inch, reprint with scaling off.`,
-      `HOW TO USE: at each check distance (from the muzzle), put the crosshair on the cross and adjust the optic until the laser dot sits exactly on that distance's marked dot — center the laser blob inside the concentric rings (inner ring 1/2 in across; the outer ring is sized to the expected laser dot at that distance, about 1 mrad divergence, so it grows for farther checks). Offsets — ${offList}.`,
+      `HOW TO USE: at each check distance (from the muzzle), put the crosshair on the cross and adjust the optic until the laser dot sits exactly on that distance's marked dot — center the laser blob inside the ring around each dot — the ring is sized to the expected laser dot at that distance (about 1 mrad divergence), so farther checks get bigger rings. The ring around the cross is sized the same way for the crossover distance: set the target there and the dot should center on the cross. Offsets — ${offList}.`,
       `ROTATION TEST: rotate the laser in the chamber. If the dot sweeps a circle, the beam is not coaxial with the bore — the center of that circle is the true bore axis. Matching the offsets above verifies laser-vs-sight geometry and the sight height, NOT coaxiality; the rotation test is the coaxiality check.`,
       `SUPPRESSOR: if you shoot suppressed, do this laser zero with the suppressor mounted — a can typically shifts point of impact 1/2–2 MOA. Comparing the dot with the can off vs on also doubles as a concentricity check.`,
       `CONFIRM LIVE: finish by confirming with live fire at the ${inp.zeroYd} yd zero distance. The laser zero gets you on paper; it does not replace live-fire confirmation.`
