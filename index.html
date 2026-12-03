@@ -18,14 +18,28 @@
   #err { color: #b91c1c; font-weight: 600; min-height: 1.2em; }
   table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
   th, td { border-bottom: 1px solid #e5e5e0; padding: 0.35rem 0.5rem; text-align: left; }
-  #sheet { width: 8.5in; height: 11in; background: #fff; margin: 1rem auto; box-shadow: 0 2px 14px rgba(0,0,0,0.18); }
-  #sheet svg { display: block; }
+  #sheet { background: #fff; margin: 1rem auto; box-shadow: 0 2px 14px rgba(0,0,0,0.18); }
+  .btnrow { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+  button.secondary { background: #fff; color: #14532d; border: 1.5px solid #14532d; display: inline-flex; align-items: center; gap: 0.45rem; }
+  button.secondary:hover { background: #e8f5ec; }
+  #results { overflow-x: auto; }
+  @media screen {
+    #sheet { width: 100%; max-width: 8.5in; }
+    #sheet svg { display: block; width: 100%; height: auto; }
+  }
+  @media (max-width: 640px) {
+    main { padding: 0.6rem; }
+    .card { padding: 0.75rem; }
+    .btnrow button { flex: 1 1 100%; justify-content: center; }
+    table { font-size: 0.85rem; }
+  }
   @page { size: Letter; margin: 0; }
   @media print {
     body { background: #fff; }
     main { padding: 0; max-width: none; }
     .screen-only { display: none !important; }
     #sheet { width: 8.5in; height: 11in; margin: 0; box-shadow: none; }
+    #sheet svg { display: block; width: 850px; height: 1100px; }
   }
 </style>
 </head>
@@ -56,7 +70,10 @@
       <div><label for="alt">Altitude (ft, optional)</label><input id="alt" type="number" step="10" value="0"></div>
     </div>
     <p id="err"></p>
-    <button id="printBtn" type="button">Print target (Letter, 100% scale)</button>
+    <div class="btnrow">
+      <button id="pdfBtn" type="button">Download PDF</button>
+      <button id="printBtn" type="button" class="secondary"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print (Letter, 100% scale)</button>
+    </div>
     <p class="hint">Worked check: 6mm ARC, 80 gr ELD-VT at 2,950 fps, sight height 2.6 in, 100 yd zero →
       bore angle 4.50 MOA, laser crosses the sight line at 55.2 yd, dot −2.13 in at 10 yd and −1.42 in at 25 yd.
       (Set the MV field to 2950 to reproduce.) All distances are measured from the muzzle.</p>
@@ -626,6 +643,65 @@ const CARTRIDGES = [
     els[id].addEventListener('input', () => compute());
   });
   $('printBtn').addEventListener('click', () => window.print());
+
+  /* Download the current target as a true-scale Letter PDF:
+     rasterize the sheet SVG at 300 dpi and wrap the image in a minimal PDF. */
+  function buildPdf(jpeg, w, h) {
+    const enc = new TextEncoder();
+    const chunks = []; let len = 0;
+    const push = b => { chunks.push(b); len += b.length; };
+    const str = s => push(enc.encode(s));
+    const offs = [];
+    const obj = (n, body) => { offs[n] = len; str(n + ' 0 obj\n' + body + '\nendobj\n'); };
+    str('%PDF-1.4\n');
+    obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    obj(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+    obj(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>');
+    offs[4] = len;
+    str('4 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + w + ' /Height ' + h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpeg.length + ' >>\nstream\n');
+    push(jpeg); str('\nendstream\nendobj\n');
+    const content = 'q\n612 0 0 792 0 0 cm\n/Im0 Do\nQ\n';
+    obj(5, '<< /Length ' + content.length + ' >>\nstream\n' + content + 'endstream');
+    const xrefPos = len;
+    str('xref\n0 6\n0000000000 65535 f \n');
+    for (let n = 1; n <= 5; n++) str(String(offs[n]).padStart(10, '0') + ' 00000 n \n');
+    str('trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xrefPos + '\n%%EOF');
+    return new Blob(chunks, { type: 'application/pdf' });
+  }
+  function downloadPdf() {
+    const btn = $('pdfBtn');
+    const svgEl = $('sheet').querySelector('svg');
+    if (!svgEl || btn.disabled) return;
+    btn.disabled = true; const old = btn.textContent; btn.textContent = 'Building PDF…';
+    const done = () => { btn.disabled = false; btn.textContent = old; };
+    let svg = new XMLSerializer().serializeToString(svgEl);
+    if (!svg.includes('xmlns')) svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+    const img = new Image();
+    img.onload = () => {
+      const W = 2550, H = 3300; /* 300 dpi Letter */
+      const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      const cx = cv.getContext('2d');
+      cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H);
+      cx.drawImage(img, 0, 0, W, H);
+      URL.revokeObjectURL(url);
+      cv.toBlob(b => {
+        if (!b) { done(); return; }
+        b.arrayBuffer().then(buf => {
+          const pdf = buildPdf(new Uint8Array(buf), W, H);
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(pdf);
+          a.download = 'laser-zero-target.pdf';
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+          done();
+        }, done);
+      }, 'image/jpeg', 0.95);
+    };
+    img.onerror = done;
+    img.src = url;
+  }
+  $('pdfBtn').addEventListener('click', downloadPdf);
   compute();
 })();
 
