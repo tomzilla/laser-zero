@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laser Zero Target Generator</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f2f2f0; color: #1a1a1a; }
+  main { max-width: 9.5in; margin: 0 auto; padding: 1rem; }
+  h1 { font-size: 1.35rem; margin: 0.4rem 0; }
+  .card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.7rem 1rem; }
+  label { display: block; font-size: 0.82rem; font-weight: 600; margin-bottom: 0.25rem; }
+  input, select { width: 100%; box-sizing: border-box; padding: 0.45rem; font-size: 1rem; border: 1px solid #bbb; border-radius: 5px; }
+  .hint { font-size: 0.8rem; color: #555; margin-top: 0.3rem; }
+  button { background: #14532d; color: #fff; border: 0; border-radius: 6px; padding: 0.6rem 1.2rem; font-size: 1rem; cursor: pointer; }
+  button:hover { background: #166534; }
+  #err { color: #b91c1c; font-weight: 600; min-height: 1.2em; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+  th, td { border-bottom: 1px solid #e5e5e0; padding: 0.35rem 0.5rem; text-align: left; }
+  #sheet { width: 8.5in; height: 11in; background: #fff; margin: 1rem auto; box-shadow: 0 2px 14px rgba(0,0,0,0.18); }
+  #sheet svg { display: block; }
+  @page { size: Letter; margin: 0; }
+  @media print {
+    body { background: #fff; }
+    main { padding: 0; max-width: none; }
+    .screen-only { display: none !important; }
+    #sheet { width: 8.5in; height: 11in; margin: 0; box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="screen-only">
+    <h1>Laser Zero Target Generator</h1>
+    <p class="hint">Pick a caliber and factory load (or enter a custom load), set your sight height and zero,
+      and this generates a true-scale Letter target showing exactly where your bore-laser dot should sit
+      at each check distance. BCs are manufacturer-published and every field stays editable.
+      Muzzle velocity is the factory <em>nominal</em> (test-barrel) figure — replace it with your
+      chronographed velocity for best results.</p>
+  </div>
+
+  <form class="card screen-only" id="form" onsubmit="return false">
+    <div class="grid">
+      <div><label for="caliber">Caliber</label><select id="caliber"></select></div>
+      <div><label for="load">Cartridge / factory load</label><select id="load"></select></div>
+      <div><label for="weight">Bullet weight (gr)</label><input id="weight" type="number" step="0.1" value="80"></div>
+      <div><label for="mv">Muzzle velocity (fps) — nominal, test barrel</label><input id="mv" type="number" step="1" value="3000"></div>
+      <div><label for="bc">Ballistic coefficient</label><input id="bc" type="number" step="0.001" value="0.410"></div>
+      <div><label for="model">Drag model</label>
+        <select id="model"><option value="G1">G1</option><option value="G7">G7</option></select></div>
+      <div><label for="sight">Sight height (in)</label><input id="sight" type="number" step="0.05" value="2.6"></div>
+      <div><label for="zero">Zero distance (yd)</label><input id="zero" type="number" step="1" value="100"></div>
+      <div><label for="checks">Check distances (yd, comma-separated)</label><input id="checks" type="text" value="10, 25"></div>
+      <div><label for="temp">Temperature (°F, optional)</label><input id="temp" type="number" step="1" value="59"></div>
+      <div><label for="alt">Altitude (ft, optional)</label><input id="alt" type="number" step="10" value="0"></div>
+    </div>
+    <p id="err"></p>
+    <button id="printBtn" type="button">Print target (Letter, 100% scale)</button>
+    <p class="hint">Worked check: 6mm ARC, 80 gr ELD-VT at 2,950 fps, sight height 2.6 in, 100 yd zero →
+      bore angle 4.50 MOA, laser crosses the sight line at 55.2 yd, dot −2.13 in at 10 yd and −1.42 in at 25 yd.
+      (Set the MV field to 2950 to reproduce.) All distances are measured from the muzzle.</p>
+  </form>
+
+  <div class="card screen-only" id="results"></div>
+
+  <div id="sheet" aria-label="Printable target preview"></div>
+
+  <p class="hint screen-only">Physics: point-mass RK4 integration with standard G1/G7 drag tables
+    (ported from py-ballisticcalc). The laser dot follows the bore line; offsets are bore-line vs sight-line geometry
+    for the solved zero. Always confirm with live fire.</p>
+</main>
+<script>
+'use strict';
+/* Laser Zero — ballistics core (pure physics, no DOM).
+   Point-mass RK4 integrator with standard G1/G7 drag tables.
+   Drag tables, atmosphere model, PCHIP Cd interpolation and the drag
+   formulation are ported from py-ballisticcalc 3.1.1 (same math the
+   reference numbers were verified against). */
+const DRAG_TABLES = {"G1": [[0.0, 0.2629], [0.05, 0.2558], [0.1, 0.2487], [0.15, 0.2413], [0.2, 0.2344], [0.25, 0.2278], [0.3, 0.2214], [0.35, 0.2155], [0.4, 0.2104], [0.45, 0.2061], [0.5, 0.2032], [0.55, 0.202], [0.6, 0.2034], [0.7, 0.2165], [0.725, 0.223], [0.75, 0.2313], [0.775, 0.2417], [0.8, 0.2546], [0.825, 0.2706], [0.85, 0.2901], [0.875, 0.3136], [0.9, 0.3415], [0.925, 0.3734], [0.95, 0.4084], [0.975, 0.4448], [1.0, 0.4805], [1.025, 0.5136], [1.05, 0.5427], [1.075, 0.5677], [1.1, 0.5883], [1.125, 0.6053], [1.15, 0.6191], [1.2, 0.6393], [1.25, 0.6518], [1.3, 0.6589], [1.35, 0.6621], [1.4, 0.6625], [1.45, 0.6607], [1.5, 0.6573], [1.55, 0.6528], [1.6, 0.6474], [1.65, 0.6413], [1.7, 0.6347], [1.75, 0.628], [1.8, 0.621], [1.85, 0.6141], [1.9, 0.6072], [1.95, 0.6003], [2.0, 0.5934], [2.05, 0.5867], [2.1, 0.5804], [2.15, 0.5743], [2.2, 0.5685], [2.25, 0.563], [2.3, 0.5577], [2.35, 0.5527], [2.4, 0.5481], [2.45, 0.5438], [2.5, 0.5397], [2.6, 0.5325], [2.7, 0.5264], [2.8, 0.5211], [2.9, 0.5168], [3.0, 0.5133], [3.1, 0.5105], [3.2, 0.5084], [3.3, 0.5067], [3.4, 0.5054], [3.5, 0.504], [3.6, 0.503], [3.7, 0.5022], [3.8, 0.5016], [3.9, 0.501], [4.0, 0.5006], [4.2, 0.4998], [4.4, 0.4995], [4.6, 0.4992], [4.8, 0.499], [5.0, 0.4988]], "G7": [[0.0, 0.1198], [0.05, 0.1197], [0.1, 0.1196], [0.15, 0.1194], [0.2, 0.1193], [0.25, 0.1194], [0.3, 0.1194], [0.35, 0.1194], [0.4, 0.1193], [0.45, 0.1193], [0.5, 0.1194], [0.55, 0.1193], [0.6, 0.1194], [0.65, 0.1197], [0.7, 0.1202], [0.725, 0.1207], [0.75, 0.1215], [0.775, 0.1226], [0.8, 0.1242], [0.825, 0.1266], [0.85, 0.1306], [0.875, 0.1368], [0.9, 0.1464], [0.925, 0.166], [0.95, 0.2054], [0.975, 0.2993], [1.0, 0.3803], [1.025, 0.4015], [1.05, 0.4043], [1.075, 0.4034], [1.1, 0.4014], [1.125, 0.3987], [1.15, 0.3955], [1.2, 0.3884], [1.25, 0.381], [1.3, 0.3732], [1.35, 0.3657], [1.4, 0.358], [1.5, 0.344], [1.55, 0.3376], [1.6, 0.3315], [1.65, 0.326], [1.7, 0.3209], [1.75, 0.316], [1.8, 0.3117], [1.85, 0.3078], [1.9, 0.3042], [1.95, 0.301], [2.0, 0.298], [2.05, 0.2951], [2.1, 0.2922], [2.15, 0.2892], [2.2, 0.2864], [2.25, 0.2835], [2.3, 0.2807], [2.35, 0.2779], [2.4, 0.2752], [2.45, 0.2725], [2.5, 0.2697], [2.55, 0.267], [2.6, 0.2643], [2.65, 0.2615], [2.7, 0.2588], [2.75, 0.2561], [2.8, 0.2533], [2.85, 0.2506], [2.9, 0.2479], [2.95, 0.2451], [3.0, 0.2424], [3.1, 0.2368], [3.2, 0.2313], [3.3, 0.2258], [3.4, 0.2205], [3.5, 0.2154], [3.6, 0.2106], [3.7, 0.206], [3.8, 0.2017], [3.9, 0.1975], [4.0, 0.1935], [4.2, 0.1861], [4.4, 0.1793], [4.6, 0.173], [4.8, 0.1672], [5.0, 0.1618]]};
+
+const G_FTPS2 = 32.17405;            // gravity, ft/s^2
+const SOS_IMPERIAL = 49.0223;        // Mach 1 fps = SOS * sqrt(temp in Rankine)
+const STD_DENSITY_KGM3 = 1.2250;     // standard air density
+const STD_PRESSURE_HPA = 1013.25;    // standard sea-level pressure
+const LAPSE_METRIC = -6.5e-3;        // degC per meter
+const PRESSURE_EXPONENT = 5.255876;
+const DRAG_CONST = 2.08551e-04;      // std density * pi / (4 * 2 * 144)
+
+/* ---------- PCHIP (Fritsch-Carlson monotone cubic) ---------- */
+function pchipPrepare(xs, ys) {
+  const n = xs.length;
+  const h = [], delta = [];
+  for (let i = 0; i < n - 1; i++) { h.push(xs[i + 1] - xs[i]); delta.push((ys[i + 1] - ys[i]) / h[i]); }
+  const m = new Array(n).fill(0);
+  const sign = a => (a > 0 ? 1 : a < 0 ? -1 : 0);
+  if (n === 2) { m[0] = delta[0]; m[1] = delta[0]; }
+  else {
+    for (let i = 1; i < n - 1; i++) {
+      const d0 = delta[i - 1], d1 = delta[i];
+      if (d0 === 0 || d1 === 0 || sign(d0) !== sign(d1)) m[i] = 0;
+      else {
+        const w1 = 2 * h[i] + h[i - 1], w2 = h[i] + 2 * h[i - 1];
+        m[i] = (w1 + w2) / (w1 / d0 + w2 / d1);
+      }
+    }
+    let d0 = delta[0], d1 = delta[1];
+    let m0 = ((2 * h[0] + h[1]) * d0 - h[0] * d1) / (h[0] + h[1]);
+    if (sign(m0) !== sign(d0)) m0 = 0; else if (Math.abs(m0) > 3 * Math.abs(d0)) m0 = 3 * d0;
+    m[0] = m0;
+    const dn2 = delta[n - 2], dn3 = delta[n - 3];
+    let mn = ((2 * h[n - 2] + h[n - 3]) * dn2 - h[n - 2] * dn3) / (h[n - 2] + h[n - 3]);
+    if (sign(mn) !== sign(dn2)) mn = 0; else if (Math.abs(mn) > 3 * Math.abs(dn2)) mn = 3 * dn2;
+    m[n - 1] = mn;
+  }
+  const a = [], b = [], c = [], d = [];
+  for (let i = 0; i < n - 1; i++) {
+    const y0 = ys[i], y1 = ys[i + 1], hi = h[i], m0 = m[i], m1 = m[i + 1];
+    a.push(y0); b.push(m0);
+    c.push((3 * (y1 - y0) - (2 * m0 + m1) * hi) / (hi * hi));
+    d.push((2 * (y0 - y1) + (m0 + m1) * hi) / (hi * hi * hi));
+  }
+  return { x: xs.slice(), a, b, c, d };
+}
+function pchipEval(p, x) {
+  const xs = p.x, n = xs.length;
+  let i;
+  if (x <= xs[0]) i = 0;
+  else if (x >= xs[n - 1]) i = n - 2;
+  else {
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (xs[mid] <= x) lo = mid; else hi = mid; }
+    i = lo;
+  }
+  const dx = x - xs[i];
+  return p.a[i] + dx * (p.b[i] + dx * (p.c[i] + dx * p.d[i]));
+}
+
+/* ---------- Atmosphere (CIPM-2007 density, as in py-ballisticcalc) ---------- */
+function airDensityKgM3(tC, pHpa, rhFrac) {
+  const R = 8.314472, Ma = 28.96546e-3, Mv = 18.01528e-3;
+  const TK = tC + 273.15, p = pHpa * 100.0;
+  const A = [1.2378847e-5, -1.9121316e-2, 33.93711047, -6.3431645e3];
+  const psv = Math.exp(A[0] * TK * TK + A[1] * TK + A[2] + A[3] / TK);
+  const f = 1.00062 + 3.14e-8 * p + 5.6e-7 * tC * tC;
+  const pv = rhFrac * f * psv, xv = pv / p;
+  const a0 = 1.58123e-6, a1 = -2.9331e-8, a2 = 1.1043e-10;
+  const b0 = 5.707e-6, b1 = -2.051e-8, c0 = 1.9898e-4, c1 = -2.376e-6;
+  const dd = 1.83e-11, e = -0.765e-8, tl = tC;
+  const Z = 1 - (p / TK) * (a0 + a1 * tl + a2 * tl * tl + (b0 + b1 * tl) * xv + (c0 + c1 * tl) * xv * xv)
+            + Math.pow(p / TK, 2) * (dd + e * xv * xv);
+  return (p * Ma) / (Z * R * TK) * (1 - xv * (1 - Mv / Ma));
+}
+function standardPressureHpa(altitudeFt) {
+  const altM = altitudeFt * 0.3048;
+  return STD_PRESSURE_HPA * Math.pow(1 + LAPSE_METRIC * altM / (15.0 + 273.15), PRESSURE_EXPONENT);
+}
+/* Returns {densityRatio, machFps} held constant along the (short, flat) trajectory. */
+function atmosphere(tempF, altitudeFt) {
+  const tC = (tempF - 32) * 5 / 9;
+  const pHpa = standardPressureHpa(altitudeFt);
+  const densityRatio = airDensityKgM3(tC, pHpa, 0) / STD_DENSITY_KGM3;
+  const machFps = SOS_IMPERIAL * Math.sqrt(tempF + 459.67);
+  return { densityRatio, machFps };
+}
+
+/* ---------- Trajectory ---------- */
+const _curves = {};
+function dragCurve(model) {
+  if (!_curves[model]) {
+    const t = DRAG_TABLES[model];
+    _curves[model] = pchipPrepare(t.map(p => p[0]), t.map(p => p[1]));
+  }
+  return _curves[model];
+}
+/* Simulate one shot. Coordinates: muzzle at origin, x downrange (ft),
+   y up (ft). Sight line is the horizontal line y = sightHeightFt.
+   Returns array of samples {x, y, vx, vy, t} including t=0. */
+function simulate(thetaRad, o) {
+  const dt = 0.0005;
+  const curve = dragCurve(o.model);
+  const bc = o.bc, dr = o.atmo.densityRatio, mach = o.atmo.machFps;
+  let x = 0, y = 0;
+  let vx = o.mv * Math.cos(thetaRad), vy = o.mv * Math.sin(thetaRad);
+  let t = 0;
+  const samples = [{ x, y, vx, vy, t }];
+  const maxX = o.maxRangeFt;
+  let guard = 0;
+  while (x < maxX && guard++ < 200000) {
+    const sp = Math.hypot(vx, vy);
+    const km = dr * (pchipEval(curve, sp / mach) * DRAG_CONST / bc);
+    // RK4 with drag coefficient factor km fixed at step start (mirrors reference engine)
+    const acc = (pvx, pvy) => {
+      const s = Math.hypot(pvx, pvy);
+      return [-km * pvx * s, -G_FTPS2 - km * pvy * s];
+    };
+    const [a1x, a1y] = acc(vx, vy);
+    const [a2x, a2y] = acc(vx + 0.5 * dt * a1x, vy + 0.5 * dt * a1y);
+    const [a3x, a3y] = acc(vx + 0.5 * dt * a2x, vy + 0.5 * dt * a2y);
+    const [a4x, a4y] = acc(vx + dt * a3x, vy + dt * a3y);
+    const nvx = vx + dt / 6 * (a1x + 2 * a2x + 2 * a3x + a4x);
+    const nvy = vy + dt / 6 * (a1y + 2 * a2y + 2 * a3y + a4y);
+    x += dt / 6 * (vx + 2 * (vx + 0.5 * dt * a1x) + 2 * (vx + 0.5 * dt * a2x) + (vx + dt * a3x));
+    y += dt / 6 * (vy + 2 * (vy + 0.5 * dt * a1y) + 2 * (vy + 0.5 * dt * a2y) + (vy + dt * a3y));
+    vx = nvx; vy = nvy; t += dt;
+    samples.push({ x, y, vx, vy, t });
+  }
+  return samples;
+}
+function interpAt(samples, xFt, key) {
+  if (xFt <= 0) return samples[0][key];
+  for (let i = 1; i < samples.length; i++) {
+    if (samples[i].x >= xFt) {
+      const p = samples[i - 1], q = samples[i];
+      const f = (xFt - p.x) / (q.x - p.x || 1);
+      return p[key] + f * (q[key] - p[key]);
+    }
+  }
+  const last = samples[samples.length - 1];
+  return last[key];
+}
+function speedAt(samples, xFt) {
+  const vx = interpAt(samples, xFt, 'vx'), vy = interpAt(samples, xFt, 'vy');
+  return Math.hypot(vx, vy);
+}
+
+/* Solve for the bore angle that puts the bullet on the sight line at zero range. */
+function solve(inp) {
+  const sightFt = inp.sightIn / 12;
+  const zeroFt = inp.zeroYd * 3;
+  const atmo = atmosphere(inp.tempF, inp.altFt);
+  const base = { mv: inp.mv, bc: inp.bc, model: inp.model, atmo };
+  const heightAtZero = theta => {
+    const s = simulate(theta, { ...base, maxRangeFt: zeroFt * 1.02 + 3 });
+    return interpAt(s, zeroFt, 'y') - sightFt;
+  };
+  let lo = -0.005, hi = 0.06;
+  let flo = heightAtZero(lo);
+  for (let it = 0; it < 60; it++) {
+    const mid = 0.5 * (lo + hi), fm = heightAtZero(mid);
+    if (Math.abs(fm) < 1e-7) { lo = hi = mid; break; }
+    if ((fm < 0) === (flo < 0)) { lo = mid; flo = fm; } else hi = mid;
+  }
+  const theta = 0.5 * (lo + hi);
+  const tanT = Math.tan(theta);
+  const maxCheckFt = Math.max(zeroFt, ...inp.checkYd.map(d => d * 3));
+  const samples = simulate(theta, { ...base, maxRangeFt: maxCheckFt * 1.02 + 3 });
+  const crossingFt = theta > 0 ? sightFt / tanT : Infinity;
+  const rows = inp.checkYd.map(d => {
+    const xFt = d * 3;
+    const laserIn = (tanT * xFt - sightFt) * 12;
+    const bulletIn = (interpAt(samples, xFt, 'y') - sightFt) * 12;
+    return { yd: d, laserIn, laserCm: laserIn * 2.54, bulletIn, velFps: speedAt(samples, xFt) };
+  });
+  return {
+    thetaRad: theta,
+    moa: theta * (180 / Math.PI) * 60,
+    mil: theta * 1000,
+    crossingYd: crossingFt / 3,
+    crossingM: crossingFt * 0.3048,
+    zeroBulletIn: (interpAt(samples, zeroFt, 'y') - sightFt) * 12,
+    zeroVelFps: speedAt(samples, zeroFt),
+    rows
+  };
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { solve, atmosphere, DRAG_TABLES };
+}
+
+</script>
+<script>
+/* Cartridge database: manufacturer-published BCs (Hornady / Sierra / Federal).
+   MV = factory nominal, typically from a 24-in test barrel — real velocity
+   depends on your barrel; edit the MV field with your chrono number. */
+const CARTRIDGES = [
+  { caliber: '6mm ARC', loads: [
+    { name: 'Hornady V-Match — 80 gr ELD-VT', bullet: '80 gr ELD-VT', weight: 80, bcG1: 0.410, bcG7: 0.206, mv: 3000 },
+    { name: 'Hornady Match — 108 gr ELD-M', bullet: '108 gr ELD-M', weight: 108, bcG1: 0.536, bcG7: 0.270, mv: 2750 },
+    { name: 'Hornady Black — 105 gr BTHP', bullet: '105 gr BTHP', weight: 105, bcG1: 0.524, bcG7: 0.264, mv: 2750 },
+  ]},
+  { caliber: '5.56 NATO / .223 Rem', loads: [
+    { name: 'Hornady — 55 gr V-MAX', bullet: '55 gr V-MAX', weight: 55, bcG1: 0.255, bcG7: null, mv: 3240 },
+    { name: 'Hornady Match — 75 gr BTHP', bullet: '75 gr BTHP', weight: 75, bcG1: 0.395, bcG7: null, mv: 2790 },
+    { name: 'M193 type — 55 gr FMJ-BT', bullet: '55 gr FMJ-BT', weight: 55, bcG1: 0.243, bcG7: null, mv: 3200 },
+  ]},
+  { caliber: '.300 BLK', loads: [
+    { name: 'Hornady — 110 gr V-MAX', bullet: '110 gr V-MAX', weight: 110, bcG1: 0.305, bcG7: null, mv: 2375 },
+    { name: 'Hornady — 208 gr A-MAX (subsonic)', bullet: '208 gr A-MAX', weight: 208, bcG1: 0.648, bcG7: null, mv: 1050 },
+  ]},
+  { caliber: '6.5 Grendel', loads: [
+    { name: 'Hornady — 123 gr ELD-M', bullet: '123 gr ELD-M', weight: 123, bcG1: 0.506, bcG7: 0.255, mv: 2580 },
+    { name: 'Hornady — 123 gr SST', bullet: '123 gr SST', weight: 123, bcG1: 0.462, bcG7: null, mv: 2580 },
+  ]},
+  { caliber: '6.5 Creedmoor', loads: [
+    { name: 'Hornady Match — 140 gr ELD-M', bullet: '140 gr ELD-M', weight: 140, bcG1: 0.646, bcG7: 0.326, mv: 2710 },
+    { name: 'Hornady Match — 147 gr ELD-M', bullet: '147 gr ELD-M', weight: 147, bcG1: 0.697, bcG7: 0.351, mv: 2695 },
+  ]},
+  { caliber: '.308 Win', loads: [
+    { name: 'Federal Gold Medal — 168 gr Sierra MatchKing', bullet: '168 gr MatchKing', weight: 168, bcG1: 0.462, bcG7: null, mv: 2650 },
+    { name: 'Hornady Match — 178 gr ELD-M', bullet: '178 gr ELD-M', weight: 178, bcG1: 0.547, bcG7: 0.275, mv: 2600 },
+  ]},
+  { caliber: '.243 Win', loads: [
+    { name: 'Hornady Superformance — 95 gr SST', bullet: '95 gr SST', weight: 95, bcG1: 0.355, bcG7: null, mv: 3185 },
+  ]},
+  { caliber: '.224 Valkyrie', loads: [
+    { name: 'Hornady — 88 gr ELD-M', bullet: '88 gr ELD-M', weight: 88, bcG1: 0.545, bcG7: 0.274, mv: 2675 },
+    { name: 'Federal Premium — 90 gr Sierra MatchKing', bullet: '90 gr MatchKing', weight: 90, bcG1: 0.563, bcG7: null, mv: 2700 },
+  ]},
+  { caliber: '6.8 SPC', loads: [
+    { name: 'Hornady — 110 gr V-MAX', bullet: '110 gr V-MAX', weight: 110, bcG1: 0.370, bcG7: null, mv: 2550 },
+    { name: 'Hornady — 120 gr SST', bullet: '120 gr SST', weight: 120, bcG1: 0.400, bcG7: null, mv: 2460 },
+  ]},
+  { caliber: '7.62x39', loads: [
+    { name: 'Hornady — 123 gr SST', bullet: '123 gr SST', weight: 123, bcG1: 0.295, bcG7: null, mv: 2360 },
+  ]},
+  { caliber: '.350 Legend', loads: [
+    { name: 'Hornady American Whitetail — 170 gr InterLock', bullet: '170 gr InterLock', weight: 170, bcG1: 0.215, bcG7: null, mv: 2200 },
+  ]},
+];
+
+</script>
+<script>
+/* Laser Zero — UI wiring + printable target rendering. */
+(function () {
+  const $ = id => document.getElementById(id);
+  const els = {
+    caliber: $('caliber'), load: $('load'), weight: $('weight'), mv: $('mv'),
+    bc: $('bc'), model: $('model'), sight: $('sight'), zero: $('zero'),
+    checks: $('checks'), temp: $('temp'), alt: $('alt'),
+    results: $('results'), sheet: $('sheet'), err: $('err')
+  };
+  let currentLoad = null; // selected DB load object, or null for custom
+
+  function fillCalibers() {
+    els.caliber.innerHTML = '';
+    CARTRIDGES.forEach((c, i) => {
+      const o = document.createElement('option');
+      o.value = i; o.textContent = c.caliber;
+      els.caliber.appendChild(o);
+    });
+    const o = document.createElement('option');
+    o.value = 'custom'; o.textContent = 'Custom load';
+    els.caliber.appendChild(o);
+  }
+  function fillLoads() {
+    els.load.innerHTML = '';
+    if (els.caliber.value === 'custom') {
+      const o = document.createElement('option');
+      o.value = 'custom'; o.textContent = 'Custom load (enter values manually)';
+      els.load.appendChild(o);
+      currentLoad = null;
+      return;
+    }
+    const c = CARTRIDGES[+els.caliber.value];
+    c.loads.forEach((l, i) => {
+      const o = document.createElement('option');
+      o.value = i; o.textContent = l.name;
+      els.load.appendChild(o);
+    });
+    els.load.value = '0';
+    applyLoad();
+  }
+  function applyLoad() {
+    if (els.caliber.value === 'custom') { currentLoad = null; compute(); return; }
+    const c = CARTRIDGES[+els.caliber.value];
+    const l = c.loads[+els.load.value || 0];
+    currentLoad = l;
+    els.weight.value = l.weight;
+    els.mv.value = l.mv;
+    if (l.bcG1 != null) { els.model.value = 'G1'; els.bc.value = l.bcG1; }
+    else { els.model.value = 'G7'; els.bc.value = l.bcG7; }
+    compute();
+  }
+  function onModelChange() {
+    // If a DB load with both published BCs is selected, swap to its other BC.
+    if (currentLoad) {
+      const v = els.model.value === 'G1' ? currentLoad.bcG1 : currentLoad.bcG7;
+      if (v != null) els.bc.value = v;
+    }
+    compute();
+  }
+
+  function parseChecks() {
+    const parts = els.checks.value.split(/[,\s]+/).filter(s => s.length);
+    const nums = parts.map(Number).filter(n => isFinite(n) && n > 0 && n <= 1000);
+    return [...new Set(nums)].sort((a, b) => a - b).slice(0, 8);
+  }
+  function num(el, name) {
+    const v = Number(el.value);
+    if (!isFinite(v)) throw new Error(name + ' is not a number');
+    return v;
+  }
+  function readInputs() {
+    const inp = {
+      weight: num(els.weight, 'Bullet weight'),
+      mv: num(els.mv, 'Muzzle velocity'),
+      bc: num(els.bc, 'BC'),
+      model: els.model.value,
+      sightIn: num(els.sight, 'Sight height'),
+      zeroYd: num(els.zero, 'Zero distance'),
+      checkYd: parseChecks(),
+      tempF: num(els.temp, 'Temperature'),
+      altFt: num(els.alt, 'Altitude')
+    };
+    if (inp.mv < 300 || inp.mv > 5000) throw new Error('Muzzle velocity out of range (300–5000 fps)');
+    if (inp.bc < 0.05 || inp.bc > 1.5) throw new Error('BC out of range (0.05–1.5)');
+    if (inp.sightIn < 0.5 || inp.sightIn > 6) throw new Error('Sight height out of range (0.5–6 in)');
+    if (inp.zeroYd < 5 || inp.zeroYd > 2000) throw new Error('Zero distance out of range (5–2000 yd)');
+    if (!inp.checkYd.length) throw new Error('Enter at least one check distance');
+    return inp;
+  }
+  function loadLabel() {
+    if (els.caliber.value === 'custom' || !currentLoad) return { caliber: 'Custom', name: 'Custom load' };
+    return { caliber: CARTRIDGES[+els.caliber.value].caliber, name: currentLoad.name };
+  }
+
+  const sgn = (v, d) => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(d);
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+  function compute() {
+    let inp;
+    try { inp = readInputs(); els.err.textContent = ''; }
+    catch (e) { els.err.textContent = e.message; return; }
+    let r;
+    try { r = solve(inp); }
+    catch (e) { els.err.textContent = 'Solver error: ' + e.message; return; }
+    renderResults(inp, r);
+    els.sheet.innerHTML = renderTarget(inp, r);
+  }
+
+  function renderResults(inp, r) {
+    const cross = isFinite(r.crossingYd)
+      ? `${r.crossingYd.toFixed(1)} yd (${r.crossingM.toFixed(1)} m)` : '— (bore angle ≤ 0)';
+    let h = `<p><strong>Bore angle:</strong> ${r.moa.toFixed(2)} MOA (${r.mil.toFixed(2)} mil) &nbsp;·&nbsp; ` +
+      `<strong>Laser crosses sight line at:</strong> ${cross} &nbsp;·&nbsp; ` +
+      `<strong>Bullet vs sight line at the ${inp.zeroYd} yd zero:</strong> ${sgn(r.zeroBulletIn, 2)} in (sanity check — should be 0.00) &nbsp;·&nbsp; ` +
+      `<strong>Bullet velocity at zero:</strong> ${r.zeroVelFps.toFixed(0)} fps</p>`;
+    h += '<table><thead><tr><th>Distance</th><th>Laser dot vs crosshair</th><th></th><th>Bullet vs sight line</th><th>Bullet velocity</th></tr></thead><tbody>';
+    for (const row of r.rows) {
+      const dir = row.laserIn < -0.005 ? 'below' : row.laserIn > 0.005 ? 'above' : 'on the crosshair';
+      h += `<tr><td>${row.yd} yd</td><td>${sgn(row.laserIn, 2)} in</td><td>${sgn(row.laserCm, 1)} cm — ${dir}</td>` +
+        `<td>${sgn(row.bulletIn, 2)} in</td><td>${row.velFps.toFixed(0)} fps</td></tr>`;
+    }
+    h += '</tbody></table>';
+    els.results.innerHTML = h;
+  }
+
+  /* ---------- Printable target (SVG, 1 unit = 0.01 in, Letter 850 x 1100) ---------- */
+  function wrap(text, width) {
+    const words = text.split(' ');
+    const lines = [];
+    let cur = '';
+    for (const w of words) {
+      if ((cur + ' ' + w).trim().length > width) { lines.push(cur.trim()); cur = w; }
+      else cur += ' ' + w;
+    }
+    if (cur.trim()) lines.push(cur.trim());
+    return lines;
+  }
+  function renderTarget(inp, r) {
+    const FL = 50, FR = 700, FT = 178, FB = 700; // target field
+    const CX = 375;
+    /* Crosshair height adapts so as many dot markers as possible fit on the sheet;
+       true extremes fall back to an edge arrow with the exact offset printed. */
+    const offs = r.rows.map(row => row.laserIn);
+    const cyTop = FT + 12 + Math.max(...offs) * 100;
+    const cyBot = FB - 12 + Math.min(...offs) * 100;
+    const CY = cyTop <= cyBot ? Math.max(cyTop, Math.min(400, cyBot)) : Math.round((cyTop + cyBot) / 2);
+    const lab = loadLabel();
+    const crossTxt = isFinite(r.crossingYd) ? `${r.crossingYd.toFixed(1)} yd (${r.crossingM.toFixed(1)} m)` : '—';
+    let s = '';
+    s += `<rect x="12" y="12" width="826" height="1076" fill="none" stroke="#000" stroke-width="1.5"/>`;
+    s += `<text x="425" y="60" text-anchor="middle" font-family="sans-serif" font-size="27" font-weight="bold" letter-spacing="2">LASER ZERO TARGET</text>`;
+
+    /* Self-documenting header: every input used for this calculation. */
+    const sum = [];
+    sum.push(`LOAD: ${lab.caliber} — ${lab.name}`);
+    sum.push(`BULLET: ${inp.weight} gr · MUZZLE VELOCITY: ${inp.mv} fps (nominal) · BC: ${inp.bc} (${inp.model})`);
+    sum.push(`SIGHT HEIGHT: ${inp.sightIn} in · ZERO: ${inp.zeroYd} yd · CHECK DISTANCES: ${inp.checkYd.join(', ')} yd`);
+    if (inp.tempF !== 59 || inp.altFt !== 0) sum.push(`ATMOSPHERE: ${inp.tempF} °F · ALTITUDE: ${inp.altFt} ft (non-standard)`);
+    sum.push(`BORE ANGLE: ${r.moa.toFixed(2)} MOA (${r.mil.toFixed(2)} mil) · LASER CROSSES SIGHT LINE AT: ${crossTxt}`);
+    sum.forEach((line, i) => {
+      s += `<text x="42" y="${94 + i * 18}" font-family="monospace" font-size="12.5">${esc(line)}</text>`;
+    });
+
+    /* Grid */
+    for (let gx = FL; gx <= FR; gx += 50) s += `<line x1="${gx}" y1="${FT}" x2="${gx}" y2="${FB}" stroke="${gx % 100 === 0 ? '#ccc' : '#eee'}" stroke-width="1"/>`;
+    for (let gy = FT; gy <= FB; gy += 50) s += `<line x1="${FL}" y1="${gy}" x2="${FR}" y2="${gy}" stroke="${gy % 100 === 0 ? '#ccc' : '#eee'}" stroke-width="1"/>`;
+    s += `<rect x="${FL}" y="${FT}" width="${FR - FL}" height="${FB - FT}" fill="none" stroke="#999" stroke-width="1"/>`;
+    /* Crosshair */
+    s += `<line x1="${FL}" y1="${CY}" x2="${FR}" y2="${CY}" stroke="#000" stroke-width="2.5"/>`;
+    s += `<line x1="${CX}" y1="${FT}" x2="${CX}" y2="${FB}" stroke="#000" stroke-width="2.5"/>`;
+    s += `<circle cx="${CX}" cy="${CY}" r="28" fill="none" stroke="#000" stroke-width="1.5"/>`;
+    s += `<circle cx="${CX}" cy="${CY}" r="3" fill="#000"/>`;
+    s += `<text x="${FL + 8}" y="${FT + 20}" font-family="sans-serif" font-size="11" font-style="italic" fill="#444">laser = sight line at ${crossTxt}</text>`;
+
+    /* Dot markers, labels staggered if crowded */
+    const rows = r.rows.map(row => ({ ...row, y: CY - row.laserIn * 100 })).sort((a, b) => a.y - b.y);
+    let lastLeft = -1e9, lastRight = -1e9;
+    for (const row of rows) {
+      const offSheet = row.y < FT + 8 || row.y > FB - 8;
+      const y = Math.max(FT + 8, Math.min(FB - 8, row.y));
+      let side;
+      if (Math.abs(y - lastRight) >= 36) side = 'R';
+      else if (Math.abs(y - lastLeft) >= 36) side = 'L';
+      else side = 'R';
+      if (side === 'R') lastRight = y; else lastLeft = y;
+      if (offSheet) {
+        const up = row.laserIn > 0;
+        s += `<path d="M ${CX} ${up ? y + 12 : y - 12} L ${CX - 10} ${up ? y - 4 : y + 4} L ${CX + 10} ${up ? y - 4 : y + 4} Z" fill="#c00"/>`;
+      } else {
+        s += `<circle cx="${CX}" cy="${y}" r="19" fill="none" stroke="#c00" stroke-width="2"/>`;
+        s += `<circle cx="${CX}" cy="${y}" r="9" fill="#c00"/>`;
+      }
+      const offTxt = `${sgn(row.laserIn, 2)} in (${sgn(row.laserCm, 1)} cm)${offSheet ? ' — off sheet' : ''}`;
+      if (side === 'R') {
+        s += `<text x="${CX + 30}" y="${y - 2}" font-family="sans-serif" font-size="13" font-weight="bold">${row.yd} yd</text>`;
+        s += `<text x="${CX + 30}" y="${y + 15}" font-family="sans-serif" font-size="11.5">${offTxt}</text>`;
+      } else {
+        s += `<text x="${CX - 30}" y="${y - 2}" text-anchor="end" font-family="sans-serif" font-size="13" font-weight="bold">${row.yd} yd</text>`;
+        s += `<text x="${CX - 30}" y="${y + 15}" text-anchor="end" font-family="sans-serif" font-size="11.5">${offTxt}</text>`;
+      }
+    }
+
+    /* Right rail: calibration square + print note */
+    s += `<rect x="718" y="185" width="100" height="100" fill="none" stroke="#000" stroke-width="1.5"/>`;
+    s += `<text x="768" y="306" text-anchor="middle" font-family="sans-serif" font-size="10.5" font-weight="bold">1 in × 1 in</text>`;
+    s += `<text x="768" y="321" text-anchor="middle" font-family="sans-serif" font-size="9.5">measure before use</text>`;
+    s += `<text x="768" y="356" text-anchor="middle" font-family="sans-serif" font-size="10.5">PRINT AT</text>`;
+    s += `<text x="768" y="378" text-anchor="middle" font-family="sans-serif" font-size="17" font-weight="bold">100%</text>`;
+    s += `<text x="768" y="394" text-anchor="middle" font-family="sans-serif" font-size="9.5">scaling off</text>`;
+
+    /* Instructions (all seven required points, values filled in) */
+    const offList = r.rows.map(row => `${row.yd} yd: ${sgn(row.laserIn, 2)} in`).join(' · ');
+    const paras = [
+      `CROSSOVER: the laser (bore) line crosses your sight line at ${crossTxt}. Inside that distance the dot sits below the crosshair; beyond it, above.`,
+      `MEASURE FROM THE MUZZLE: all distances — zero, check distances and crossover — are measured from the muzzle, not from the scope or the shooter.`,
+      `PRINT AT 100% SCALE: turn off "fit to page" / scaling, then verify the 1-inch calibration square and the rulers below with a real ruler. If the square does not measure exactly 1 inch, reprint with scaling off.`,
+      `HOW TO USE: at each check distance (from the muzzle), put the crosshair on the cross and adjust the optic until the laser dot sits exactly on that distance's marked dot. Offsets — ${offList}.`,
+      `ROTATION TEST: rotate the laser in the chamber. If the dot sweeps a circle, the beam is not coaxial with the bore — the center of that circle is the true bore axis. Matching the offsets above verifies laser-vs-sight geometry and the sight height, NOT coaxiality; the rotation test is the coaxiality check.`,
+      `SUPPRESSOR: if you shoot suppressed, do this laser zero with the suppressor mounted — a can typically shifts point of impact 1/2–2 MOA. Comparing the dot with the can off vs on also doubles as a concentricity check.`,
+      `CONFIRM LIVE: finish by confirming with live fire at the ${inp.zeroYd} yd zero distance. The laser zero gets you on paper; it does not replace live-fire confirmation.`
+    ];
+    s += `<text x="42" y="722" font-family="sans-serif" font-size="14" font-weight="bold">INSTRUCTIONS</text>`;
+    let ly = 742;
+    for (const p of paras) {
+      for (const line of wrap(p, 116)) {
+        s += `<text x="42" y="${ly}" font-family="monospace" font-size="10.5">${esc(line)}</text>`;
+        ly += 14;
+      }
+      ly += 3;
+    }
+
+    /* Rulers along the bottom: inches (top) and centimeters (below), 7-in span */
+    const RX = 60, RW = 700;
+    s += `<line x1="${RX}" y1="1022" x2="${RX + RW}" y2="1022" stroke="#000" stroke-width="1.2"/>`;
+    for (let i = 0; i <= 56; i++) {
+      const x = RX + i * 12.5;
+      const len = i % 8 === 0 ? 15 : i % 4 === 0 ? 11 : i % 2 === 0 ? 8 : 5;
+      s += `<line x1="${x}" y1="1022" x2="${x}" y2="${1022 - len}" stroke="#000" stroke-width="1"/>`;
+      if (i % 8 === 0) s += `<text x="${x}" y="1036" text-anchor="middle" font-family="sans-serif" font-size="10">${i / 8}</text>`;
+    }
+    s += `<text x="${RX + RW + 14}" y="1026" font-family="sans-serif" font-size="10">in</text>`;
+    s += `<line x1="${RX}" y1="1062" x2="${RX + RW}" y2="1062" stroke="#000" stroke-width="1.2"/>`;
+    const mmStep = RW / 177.8;
+    for (let i = 0; i <= 177; i++) {
+      const x = RX + i * mmStep;
+      const len = i % 10 === 0 ? 13 : i % 5 === 0 ? 8 : 4.5;
+      s += `<line x1="${x.toFixed(1)}" y1="1062" x2="${x.toFixed(1)}" y2="${1062 - len}" stroke="#000" stroke-width="0.8"/>`;
+      if (i % 10 === 0) s += `<text x="${x.toFixed(1)}" y="1076" text-anchor="middle" font-family="sans-serif" font-size="10">${i / 10}</text>`;
+    }
+    s += `<text x="${RX + RW + 14}" y="1066" font-family="sans-serif" font-size="10">cm</text>`;
+
+    return `<svg viewBox="0 0 850 1100" width="8.5in" height="11in" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Printable laser zero target">${s}</svg>`;
+  }
+
+  fillCalibers();
+  fillLoads();
+  els.caliber.addEventListener('change', fillLoads);
+  els.load.addEventListener('change', applyLoad);
+  els.model.addEventListener('change', onModelChange);
+  ['weight', 'mv', 'bc', 'sight', 'zero', 'checks', 'temp', 'alt'].forEach(id => {
+    els[id].addEventListener('input', () => compute());
+  });
+  $('printBtn').addEventListener('click', () => window.print());
+  compute();
+})();
+
+</script>
+</body>
+</html>
