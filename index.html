@@ -72,7 +72,6 @@
     <p id="err"></p>
     <div class="btnrow">
       <button id="pdfBtn" type="button">Download PDF</button>
-      <button id="printBtn" type="button" class="secondary"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print (Letter, 100% scale)</button>
     </div>
     <p class="hint">Worked check: 6mm ARC, 80 gr ELD-VT at 2,950 fps, sight height 2.6 in, 100 yd zero →
       bore angle 4.50 MOA, laser crosses the sight line at 55.2 yd, dot −2.13 in at 10 yd and −1.42 in at 25 yd.
@@ -649,8 +648,6 @@ const CARTRIDGES = [
   ['weight', 'mv', 'bc', 'sight', 'zero', 'checks', 'temp', 'alt'].forEach(id => {
     els[id].addEventListener('input', () => compute());
   });
-  $('printBtn').addEventListener('click', () => window.print());
-
   /* Download the current target as a true-scale Letter PDF:
      rasterize the sheet SVG at 300 dpi and wrap the image in a minimal PDF. */
   function buildPdf(jpeg, w, h) {
