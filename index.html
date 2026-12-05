@@ -35,11 +35,11 @@
   }
   @page { size: Letter; margin: 0; }
   @media print {
-    body { background: #fff; }
+    body { background: #fff; margin: 0; }
     main { padding: 0; max-width: none; }
     .screen-only { display: none !important; }
     #sheet { width: 8.5in; height: 11in; margin: 0; box-shadow: none; }
-    #sheet svg { display: block; width: 850px; height: 1100px; }
+    #sheet svg { display: block; width: 8.5in; height: 11in; }
   }
 </style>
 </head>
@@ -72,6 +72,7 @@
     <p id="err"></p>
     <div class="btnrow">
       <button id="pdfBtn" type="button">Download PDF</button>
+      <button id="printBtn" type="button" class="secondary">Print (Letter, 100% scale)</button>
     </div>
     <p class="hint">Worked check: 6mm ARC, 80 gr ELD-VT at 2,950 fps, sight height 2.6 in, 100 yd zero →
       bore angle 4.50 MOA, laser crosses the sight line at 55.2 yd, dot −2.13 in at 10 yd and −1.42 in at 25 yd.
@@ -706,6 +707,7 @@ const CARTRIDGES = [
     img.src = url;
   }
   $('pdfBtn').addEventListener('click', downloadPdf);
+  $('printBtn').addEventListener('click', () => window.print());
   compute();
 })();
 
